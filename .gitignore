@@ -1,0 +1,23 @@
+# Environnement Virtuel (le plus important)
+venv/
+ENV/
+env/
+.env
+
+# Python (fichiers compilés)
+**/__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / Paquets
+dist/
+build/
+*.egg-info/
+
+# IDE (Visual Studio Code, PyCharm)
+.vscode/
+.idea/
+
+# OS (Système)
+.DS_Store
+Thumbs.db
