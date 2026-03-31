@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Morpion IA — ISPM Hackathon ML</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@700;800&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #12121a;
+    --border: #1e1e2e;
+    --accent-x: #f97316;
+    --accent-o: #38bdf8;
+    --accent-draw: #a78bfa;
+    --text: #e2e8f0;
+    --muted: #64748b;
+    --glow-x: rgba(249,115,22,0.35);
+    --glow-o: rgba(56,189,248,0.35);
+    --glow-draw: rgba(167,139,250,0.35);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid noise overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .content { position: relative; z-index: 1; }
+
+  /* ─── HEADER ─── */
+  header {
+    border-bottom: 1px solid var(--border);
+    padding: 1.25rem 2rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    backdrop-filter: blur(10px);
+    background: rgba(10,10,15,0.8);
+    position: sticky; top: 0; z-index: 10;
+  }
+
+  .logo-text {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.4rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+  .logo-text span { color: var(--accent-x); }
+
+  /* ─── MODE SELECTOR ─── */
+  .mode-btn {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    padding: 0.5rem 1.25rem;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: 'Space Mono', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    transition: all 0.2s;
+  }
+  .mode-btn:hover { border-color: var(--accent-x); color: var(--text); }
+  .mode-btn.active {
+    background: var(--accent-x);
+    border-color: var(--accent-x);
+    color: #000;
+    font-weight: 700;
+    box-shadow: 0 0 20px var(--glow-x);
+  }
+  .mode-btn.active.draw-mode {
+    background: var(--accent-draw);
+    border-color: var(--accent-draw);
+    box-shadow: 0 0 20px var(--glow-draw);
+  }
+  .mode-btn.active.o-mode {
+    background: var(--accent-o);
+    border-color: var(--accent-o);
+    box-shadow: 0 0 20px var(--glow-o);
+  }
+
+  /* ─── BOARD ─── */
+  .board-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    width: 320px;
+    height: 320px;
+  }
+
+  .cell {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 3rem;
+    font-weight: 700;
+    transition: all 0.15s;
+    position: relative;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  .cell::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    transition: opacity 0.2s;
+    border-radius: 10px;
+  }
+
+  .cell:hover:not(.filled)::before {
+    background: rgba(249,115,22,0.08);
+    opacity: 1;
+  }
+
+  .cell:hover:not(.filled) { border-color: var(--accent-x); }
+
+  .cell.filled { cursor: not-allowed; }
+  .cell.x-cell { color: var(--accent-x); border-color: rgba(249,115,22,0.4); }
+  .cell.o-cell { color: var(--accent-o); border-color: rgba(56,189,248,0.4); }
+
+  .cell.winning {
+    animation: winPulse 0.6s ease-out forwards;
+  }
+  @keyframes winPulse {
+    0%   { transform: scale(1); }
+    50%  { transform: scale(1.08); box-shadow: 0 0 30px var(--glow-x); }
+    100% { transform: scale(1); }
+  }
+  .cell.winning.o-cell {
+    animation: winPulseO 0.6s ease-out forwards;
+  }
+  @keyframes winPulseO {
+    50% { box-shadow: 0 0 30px var(--glow-o); }
+  }
+
+  /* ─── STATUS BAR ─── */
+  .status-bar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.75rem 1.5rem;
+    font-size: 0.85rem;
+    letter-spacing: 0.05em;
+    min-height: 48px;
+    display: flex; align-items: center; justify-content: center;
+    text-align: center;
+    transition: all 0.3s;
+  }
+
+  .status-win-x { 
+    border-color: var(--accent-x); 
+    color: var(--accent-x); 
+    box-shadow: 0 0 20px var(--glow-x);
+    font-weight: 700;
+  }
+  .status-win-o { 
+    border-color: var(--accent-o); 
+    color: var(--accent-o); 
+    box-shadow: 0 0 20px var(--glow-o);
+    font-weight: 700;
+  }
+  .status-draw { 
+    border-color: var(--accent-draw); 
+    color: var(--accent-draw); 
+    box-shadow: 0 0 20px var(--glow-draw);
+    font-weight: 700;
+  }
+
+  /* ─── SCORE BOARD ─── */
+  .score-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.75rem 1.5rem;
+    text-align: center;
+    min-width: 80px;
+  }
+  .score-box .label { font-size: 0.65rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; }
+  .score-box .value { font-size: 1.8rem; font-weight: 700; font-family: 'Syne', sans-serif; }
+  .score-x { border-color: rgba(249,115,22,0.3); }
+  .score-x .value { color: var(--accent-x); }
+  .score-o { border-color: rgba(56,189,248,0.3); }
+  .score-o .value { color: var(--accent-o); }
+  .score-d { border-color: rgba(167,139,250,0.3); }
+  .score-d .value { color: var(--accent-draw); }
+
+  /* ─── AI LOG ─── */
+  .ai-log {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1rem;
+    font-size: 0.7rem;
+    color: var(--muted);
+    min-height: 100px;
+    max-height: 160px;
+    overflow-y: auto;
+    line-height: 1.8;
+  }
+  .ai-log .log-entry { padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+  .ai-log .log-entry.important { color: var(--text); }
+  .ai-log .log-entry.ai { color: var(--accent-o); }
+
+  /* ─── BUTTONS ─── */
+  .btn-reset {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    padding: 0.6rem 1.5rem;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: 'Space Mono', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    transition: all 0.2s;
+  }
+  .btn-reset:hover { border-color: var(--text); color: var(--text); }
+
+  /* ─── THINKING INDICATOR ─── */
+  .thinking {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--accent-o);
+  }
+  .thinking span {
+    width: 5px; height: 5px; border-radius: 50%;
+    background: var(--accent-o);
+    animation: blink 1s infinite;
+  }
+  .thinking span:nth-child(2) { animation-delay: 0.2s; }
+  .thinking span:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes blink {
+    0%,100% { opacity: 0.2; } 50% { opacity: 1; }
+  }
+
+  /* ─── EVAL BAR ─── */
+  .eval-bar-track {
+    height: 6px;
+    background: var(--border);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .eval-bar-fill {
+    height: 100%;
+    border-radius: 3px;
+    transition: width 0.5s ease, background 0.3s;
+  }
+
+  /* ─── TABS ─── */
+  .tab-btn {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    padding: 0.5rem 1rem;
+    cursor: pointer;
+    font-family: 'Space Mono', monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    transition: all 0.2s;
+  }
+  .tab-btn.active { color: var(--text); border-bottom-color: var(--accent-x); }
+  .tab-btn:hover { color: var(--text); }
+
+  /* ─── SCROLLBAR ─── */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--surface); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* ─── WINNER OVERLAY ─── */
+  .winner-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.7);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s;
+  }
+  .winner-overlay.show { opacity: 1; pointer-events: all; }
+  .winner-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 2.5rem 3rem;
+    text-align: center;
+    transform: scale(0.9);
+    transition: transform 0.3s;
+  }
+  .winner-overlay.show .winner-card { transform: scale(1); }
+  .winner-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 2rem;
+    font-weight: 800;
+    margin-bottom: 0.5rem;
+  }
+</style>
+</head>
+<body>
+<div class="content">
+
+<!-- ═══════════════ HEADER ═══════════════ -->
+<header>
+  <div class="logo-text">MOR<span>X</span>ION</div>
+  <div class="flex items-center gap-2">
+    <span class="text-xs text-gray-600 mr-2 hidden sm:block">MODE :</span>
+    <button class="mode-btn active" id="btn-human" onclick="setMode('human')">⚔ Humain vs Humain</button>
+    <button class="mode-btn" id="btn-ml" onclick="setMode('ml')">🤖 vs IA (ML)</button>
+    <button class="mode-btn" id="btn-hybrid" onclick="setMode('hybrid')">⚡ vs IA (Hybride)</button>
+  </div>
+</header>
+
+<!-- ═══════════════ MAIN ═══════════════ -->
+<main class="flex flex-col lg:flex-row gap-6 p-6 max-w-6xl mx-auto">
+
+  <!-- ─── LEFT: Plateau ─── -->
+  <div class="flex-1 flex flex-col items-center gap-5">
+
+    <!-- Score -->
+    <div class="flex gap-3 w-full max-w-sm">
+      <div class="score-box score-x flex-1">
+        <div class="label">X (Joueur)</div>
+        <div class="value" id="score-x">0</div>
+      </div>
+      <div class="score-box score-d flex-1">
+        <div class="label">Nulles</div>
+        <div class="value" id="score-d">0</div>
+      </div>
+      <div class="score-box score-o flex-1">
+        <div class="label" id="o-label">O (Joueur)</div>
+        <div class="value" id="score-o">0</div>
+      </div>
+    </div>
+
+    <!-- Status -->
+    <div class="status-bar w-full max-w-sm" id="status-bar">
+      Tour de <strong style="color:var(--accent-x)">X</strong> — Cliquez une case
+    </div>
+
+    <!-- Board -->
+    <div class="board-grid" id="board">
+      <!-- 9 cells generated by JS -->
+    </div>
+
+    <!-- Eval bar -->
+    <div class="w-full max-w-sm" id="eval-section" style="display:none">
+      <div class="flex justify-between text-xs text-gray-500 mb-1">
+        <span>X gagne</span>
+        <span id="eval-label" class="text-gray-300">—</span>
+        <span>O gagne</span>
+      </div>
+      <div class="eval-bar-track">
+        <div class="eval-bar-fill" id="eval-bar" style="width:50%; background: var(--accent-draw);"></div>
+      </div>
+    </div>
+
+    <!-- Boutons -->
+    <div class="flex gap-3">
+      <button class="btn-reset" onclick="resetGame()">↺ Nouvelle partie</button>
+      <button class="btn-reset" onclick="resetScores()">⊘ Reset scores</button>
+    </div>
+  </div>
+
+  <!-- ─── RIGHT: Panel ─── -->
+  <div class="w-full lg:w-80 flex flex-col gap-4">
+
+    <!-- Tabs -->
+    <div class="flex border-b border-gray-800">
+      <button class="tab-btn active" onclick="showTab('ai-panel', this)">Cerveau IA</button>
+      <button class="tab-btn" onclick="showTab('rules-panel', this)">Règles</button>
+      <button class="tab-btn" onclick="showTab('about-panel', this)">À propos</button>
+    </div>
+
+    <!-- AI Panel -->
+    <div id="ai-panel" class="tab-content flex flex-col gap-4">
+
+      <!-- Current mode desc -->
+      <div class="bg-gray-900 rounded-lg p-3 border border-gray-800 text-xs text-gray-400" id="mode-desc">
+        Mode Humain vs Humain — Deux joueurs s'affrontent sur le même écran.
+      </div>
+
+      <!-- AI Probabilities -->
+      <div id="ai-probs-section" style="display:none">
+        <div class="text-xs text-gray-500 uppercase tracking-widest mb-2">Évaluation ML</div>
+        <div class="space-y-2">
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span style="color:var(--accent-x)">P(X gagne)</span>
+              <span id="prob-x">—</span>
+            </div>
+            <div class="eval-bar-track">
+              <div id="bar-x" class="eval-bar-fill" style="width:0%; background:var(--accent-x)"></div>
+            </div>
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span style="color:var(--accent-draw)">P(Nulle)</span>
+              <span id="prob-d">—</span>
+            </div>
+            <div class="eval-bar-track">
+              <div id="bar-d" class="eval-bar-fill" style="width:0%; background:var(--accent-draw)"></div>
+            </div>
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span style="color:var(--accent-o)">P(O gagne)</span>
+              <span id="prob-o">—</span>
+            </div>
+            <div class="eval-bar-track">
+              <div id="bar-o" class="eval-bar-fill" style="width:0%; background:var(--accent-o)"></div>
+            </div>
+          </div>
+        </div>
+        <!-- Minimax depth (hybrid) -->
+        <div id="hybrid-info" style="display:none" class="mt-3 text-xs text-gray-500">
+          <span class="text-purple-400">⚡ Hybride</span> : Minimax prof. 3 + ML aux feuilles
+        </div>
+      </div>
+
+      <!-- Best move display -->
+      <div id="best-move-section" style="display:none">
+        <div class="text-xs text-gray-500 uppercase tracking-widest mb-2">Meilleur coup</div>
+        <div class="grid grid-cols-3 gap-1" id="move-grid">
+          <!-- 9 mini cells showing move scores -->
+        </div>
+      </div>
+
+      <!-- Log -->
+      <div>
+        <div class="text-xs text-gray-500 uppercase tracking-widest mb-2">Journal</div>
+        <div class="ai-log" id="ai-log">
+          <div class="log-entry">🎮 Prêt à jouer</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rules Panel -->
+    <div id="rules-panel" class="tab-content hidden text-xs text-gray-400 space-y-3">
+      <div class="font-bold text-gray-200 text-sm">Règles du Morpion</div>
+      <p>Les joueurs jouent à tour de rôle sur un plateau 3×3. Le premier à aligner 3 symboles (ligne, colonne ou diagonale) gagne.</p>
+      <div class="font-bold text-gray-200">Modes de jeu</div>
+      <div class="space-y-2">
+        <div><span class="text-orange-400 font-bold">⚔ Humain vs Humain</span><br>Deux joueurs jouent en local.</div>
+        <div><span class="text-blue-400 font-bold">🤖 vs IA (ML)</span><br>L'IA évalue chaque case libre avec les modèles ML entraînés (x_wins, is_draw) et choisit la meilleure position.</div>
+        <div><span class="text-purple-400 font-bold">⚡ vs IA (Hybride)</span><br>Minimax α-β jusqu'à profondeur 3, puis ML comme fonction d'évaluation des feuilles.</div>
+      </div>
+    </div>
+
+    <!-- About Panel -->
+    <div id="about-panel" class="tab-content hidden text-xs text-gray-400 space-y-3">
+      <div class="font-bold text-gray-200 text-sm">ISPM Hackathon ML 2024</div>
+      <p>Interface Morpion IA développée dans le cadre de l'examen final Machine Learning — Master 1 S1.</p>
+      <p class="text-gray-500">Institut Supérieur Polytechnique de Madagascar<br>
+        <a href="https://www.ispm-edu.com" target="_blank" class="text-orange-400 underline">www.ispm-edu.com</a>
+      </p>
+      <div class="border-t border-gray-800 pt-3">
+        <div class="font-bold text-gray-200 mb-1">Encodage plateau</div>
+        <p>18 features binaires : c0_x … c8_x, c0_o … c8_o<br>
+        Labellisé via Minimax Alpha-Bêta (jeu parfait)</p>
+      </div>
+      <div class="border-t border-gray-800 pt-3">
+        <div class="font-bold text-gray-200 mb-1">Filières</div>
+        <p>ESIIA4 · IGGLIA4 · IMTICIA4 · ISAIA4</p>
+      </div>
+    </div>
+
+  </div><!-- end right panel -->
+
+</main>
+
+</div><!-- content -->
+
+<!-- ═══════════════ WINNER OVERLAY ═══════════════ -->
+<div class="winner-overlay" id="winner-overlay">
+  <div class="winner-card">
+    <div class="winner-title" id="winner-title">X Gagne !</div>
+    <div class="text-gray-400 text-sm mt-1 mb-5" id="winner-sub"></div>
+    <div class="flex gap-3 justify-center">
+      <button class="mode-btn active" onclick="resetGame(); closeOverlay()">↺ Rejouer</button>
+      <button class="mode-btn" onclick="closeOverlay()">Fermer</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  GAME STATE & CONSTANTS
+// ═══════════════════════════════════════════════════════════════
+const EMPTY = 0, X = 1, O = -1;
+const WINNING_LINES = [
+  [0,1,2],[3,4,5],[6,7,8],
+  [0,3,6],[1,4,7],[2,5,8],
+  [0,4,8],[2,4,6]
+];
+
+let board = Array(9).fill(EMPTY);
+let currentPlayer = X;
+let gameOver = false;
+let mode = 'human'; 
+let scores = { x: 0, o: 0, d: 0 };
+let aiThinking = false;
+
+const API_URL = "http://localhost:5000/predict";
+
+// ═══════════════════════════════════════════════════════════════
+//  ML MODEL INTEGRATION
+// ═══════════════════════════════════════════════════════════════
+
+function getFeatures(boardState) {
+  const x_features = boardState.map(v => v === X ? 1 : 0);
+  const o_features = boardState.map(v => v === O ? 1 : 0);
+  return [...x_features, ...o_features];
+}
+
+async function mlPredict(boardState) {
+  try {
+    const response = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ board: getFeatures(boardState) })
+    });
+    const data = await response.json();
+    const pWins = data.prob_win;
+    const pDraw = data.prob_draw;
+    const pOWins = Math.max(0, 1 - pWins - pDraw);
+    return { pWins, pDraw, pOWins };
+  } catch (error) {
+    console.error("Erreur API IA:", error);
+    return { pWins: 0.33, pDraw: 0.33, pOWins: 0.33 };
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  IA LOGIC
+// ═══════════════════════════════════════════════════════════════
+
+async function mlBestMove(b) {
+  const empties = b.reduce((a, c, i) => c === EMPTY ? [...a, i] : a, []);
+  let bestScore = -Infinity;
+  let bestMove = empties[0];
+  const moveScores = {};
+
+  for (const i of empties) {
+    b[i] = O; 
+    const { pWins, pDraw, pOWins } = await mlPredict(b);
+    const score = (pOWins * 2) + (pDraw * 0.5) - (pWins * 2);
+    moveScores[i] = score;
+    if (score > bestScore) {
+      bestScore = score;
+      bestMove = i;
+    }
+    b[i] = EMPTY;
+  }
+  return { move: bestMove, scores: moveScores };
+}
+
+async function hybridBestMove(b) {
+  const empties = b.reduce((a, c, i) => c === EMPTY ? [...a, i] : a, []);
+  let bestScore = -Infinity;
+  let bestMove = empties[0];
+  const moveScores = {};
+
+  for (const i of empties) {
+    b[i] = O;
+    // Tactique immédiate : gagner si possible
+    if (checkWinner(b) === O) {
+      b[i] = EMPTY;
+      return { move: i, scores: { [i]: 10 } };
+    }
+    
+    const { pWins, pDraw, pOWins } = await mlPredict(b);
+    let penalty = 0;
+    // Tactique immédiate : bloquer X
+    if (checkInstantThreat(b, X)) penalty = 8;
+
+    const score = (pOWins * 3) + (pDraw * 1) - penalty;
+    moveScores[i] = score;
+    
+    if (score > bestScore) {
+      bestScore = score;
+      bestMove = i;
+    }
+    b[i] = EMPTY;
+  }
+  return { move: bestMove, scores: moveScores };
+}
+
+function checkInstantThreat(b, player) {
+  for (let i=0; i<9; i++) {
+    if (b[i] === EMPTY) {
+      b[i] = player;
+      if (checkWinner(b) === player) { b[i] = EMPTY; return true; }
+      b[i] = EMPTY;
+    }
+  }
+  return false;
+}
+
+function checkWinner(b) {
+  for (const [a, mid, c] of WINNING_LINES) {
+    if (b[a] !== EMPTY && b[a] === b[mid] && b[mid] === b[c]) return b[a];
+  }
+  return null;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  GAME ENGINE (Mis à jour avec sécurité anti-blocage)
+// ═══════════════════════════════════════════════════════════════
+
+async function handleClick(idx) {
+  // 1. Bloquer si le jeu est fini, si la case est prise ou si l'IA réfléchit déjà
+  if (gameOver || board[idx] !== EMPTY || aiThinking) return;
+  
+  // 2. Bloquer si c'est au tour de l'IA (en mode non-humain)
+  if (mode !== 'human' && currentPlayer === O) return;
+
+  // 3. Exécuter le mouvement et vérifier s'il faut continuer
+  const gameContinues = await makeMove(idx, currentPlayer);
+
+  // 4. Déclencher l'IA UNIQUEMENT si le jeu n'est pas terminé
+  if (gameContinues && mode !== 'human' && currentPlayer === O) {
+    triggerAI();
+  }
+}
+
+async function makeMove(idx, player) {
+  board[idx] = player;
+  renderBoard();
+
+  const winner = checkWinner(board);
+  const isDraw = board.every(c => c !== EMPTY);
+
+  // SI VICTOIRE OU MATCH NUL
+  if (winner || isDraw) {
+    endGame(winner);
+    return false; // Arrête le flux : la partie est finie
+  }
+
+  // Changement de joueur
+  currentPlayer = player === X ? O : X;
+  const col = currentPlayer === X ? 'var(--accent-x)' : 'var(--accent-o)';
+  setStatus(`Tour de <strong style="color:${col}">${currentPlayer === X ? 'X' : 'O'}</strong>`);
+
+  // Mise à jour de la barre d'évaluation ML (si mode IA)
+  if (mode !== 'human') {
+    const { pWins, pDraw, pOWins } = await mlPredict(board.slice());
+    updateEvalBar(pWins, pDraw, pOWins);
+  }
+  
+  return true; // Le jeu continue
+}
+
+async function triggerAI() {
+  // Sécurité : ne pas lancer si le jeu s'est arrêté entre-temps
+  if (gameOver) return;
+
+  aiThinking = true;
+  setStatus('<div class="thinking">IA réfléchit <span></span><span></span><span></span></div>');
+  addLog(`[${mode.toUpperCase()}] Calcul en cours...`, 'ai');
+
+  // Délai d'immersion
+  await new Promise(r => setTimeout(r, 600));
+
+  try {
+    const result = mode === 'ml' 
+      ? await mlBestMove(board.slice()) 
+      : await hybridBestMove(board.slice());
+    
+    const { move, scores: moveScores } = result;
+
+    updateMoveGrid(moveScores);
+    aiThinking = false; // On libère le verrou AVANT le move pour l'affichage
+    
+    // On effectue le mouvement de l'IA
+    makeMove(move, O);
+    
+  } catch (err) {
+    console.error("Erreur durant le tour de l'IA:", err);
+    aiThinking = false;
+    setStatus("Erreur IA");
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  GAME LOGIC (Fonctions support)
+// ═══════════════════════════════════════════════════════════════
+
+function checkWinner(b) {
+  for (const [a, mid, c] of WINNING_LINES) {
+    if (b[a] !== EMPTY && b[a] === b[mid] && b[mid] === b[c]) {
+      return b[a];
+    }
+  }
+  return null;
+}
+
+function endGame(winner) {
+  gameOver = true;
+  aiThinking = false; // Force l'arrêt de l'état "thinking"
+
+  if (winner === X) {
+    scores.x++;
+    updateScoreUI('x');
+    highlightWinningLine(X);
+    setStatus('🏆 <strong style="color:var(--accent-x)">X gagne !</strong>', 'status-win-x');
+    showOverlay('X Gagne !', 'var(--accent-x)', 'Bien joué !');
+  } else if (winner === O) {
+    scores.o++;
+    updateScoreUI('o');
+    highlightWinningLine(O);
+    setStatus('🏆 <strong style="color:var(--accent-o)">O gagne !</strong>', 'status-win-o');
+    showOverlay('O Gagne !', 'var(--accent-o)', mode !== 'human' ? "L'IA a pris le dessus." : 'Bien joué !');
+  } else {
+    scores.d++;
+    updateScoreUI('d');
+    setStatus('🤝 <strong style="color:var(--accent-draw)">Match nul !</strong>', 'status-draw');
+    showOverlay('Match Nul !', 'var(--accent-draw)', 'Égalité parfaite.');
+  }
+}
+
+function updateScoreUI(p) {
+  document.getElementById(`score-${p}`).textContent = scores[p];
+}
+
+function highlightWinningLine(player) {
+  const line = WINNING_LINES.find(([a,b,c]) => board[a] === player && board[b] === player && board[c] === player);
+  if (line) {
+    const cells = document.querySelectorAll('.cell');
+    line.forEach(i => cells[i].classList.add('winning'));
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  UI & UPDATES
+// ═══════════════════════════════════════════════════════════════
+
+function renderBoard() {
+  const container = document.getElementById('board');
+  container.innerHTML = '';
+  for (let i = 0; i < 9; i++) {
+    const cell = document.createElement('div');
+    cell.className = 'cell' + 
+      (board[i] === X ? ' x-cell filled' : '') + 
+      (board[i] === O ? ' o-cell filled' : '');
+    cell.textContent = board[i] === X ? 'X' : board[i] === O ? 'O' : '';
+    if (board[i] === EMPTY && !gameOver && !aiThinking) {
+      cell.addEventListener('click', () => handleClick(i));
+    }
+    container.appendChild(cell);
+  }
+}
+
+function updateEvalBar(pWins, pDraw, pOWins) {
+  if (mode === 'human') return;
+  document.getElementById('prob-x').textContent = (pWins * 100).toFixed(1) + '%';
+  document.getElementById('prob-d').textContent = (pDraw * 100).toFixed(1) + '%';
+  document.getElementById('prob-o').textContent = (pOWins * 100).toFixed(1) + '%';
+  document.getElementById('bar-x').style.width = (pWins * 100) + '%';
+  document.getElementById('bar-d').style.width = (pDraw * 100) + '%';
+  document.getElementById('bar-o').style.width = (pOWins * 100) + '%';
+}
+
+function updateMoveGrid(moveScores) {
+  const grid = document.getElementById('move-grid');
+  if (!moveScores || mode === 'human') return;
+  grid.innerHTML = '';
+  const vals = Object.values(moveScores);
+  const minV = Math.min(...vals), maxV = Math.max(...vals);
+
+  for (let i = 0; i < 9; i++) {
+    const div = document.createElement('div');
+    div.className = "flex items-center justify-center text-[0.6rem] font-bold border border-white/5 rounded-md aspect-square";
+    if (board[i] !== EMPTY) {
+      div.textContent = board[i] === X ? 'X' : 'O';
+      div.style.color = board[i] === X ? 'var(--accent-x)' : 'var(--accent-o)';
+    } else if (moveScores[i] !== undefined) {
+      const t = maxV === minV ? 0.5 : (moveScores[i] - minV) / (maxV - minV);
+      div.style.background = `rgba(56,189,248,${0.1 + t * 0.4})`;
+      div.textContent = moveScores[i].toFixed(1);
+    }
+    grid.appendChild(div);
+  }
+}
+
+function setStatus(html, cls = '') {
+  const bar = document.getElementById('status-bar');
+  bar.innerHTML = html;
+  bar.className = 'status-bar w-full max-w-sm ' + cls;
+}
+
+function addLog(msg, cls = '') {
+  const log = document.getElementById('ai-log');
+  const entry = document.createElement('div');
+  entry.className = 'log-entry ' + cls;
+  entry.textContent = msg;
+  log.appendChild(entry);
+  log.scrollTop = log.scrollHeight;
+}
+
+function resetGame() {
+  board = Array(9).fill(EMPTY);
+  currentPlayer = X;
+  gameOver = false;
+  aiThinking = false;
+  renderBoard();
+  setStatus('Tour de <strong style="color:var(--accent-x)">X</strong>');
+  updateMoveGrid(null);
+  if (mode !== 'human') {
+    mlPredict(board).then(res => updateEvalBar(res.pWins, res.pDraw, res.pOWins));
+  }
+}
+
+function setMode(newMode) {
+  mode = newMode;
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(`btn-${mode}`).classList.add('active');
+  
+  const showAI = mode !== 'human';
+  document.getElementById('eval-section').style.display = showAI ? 'block' : 'none';
+  document.getElementById('ai-probs-section').style.display = showAI ? 'block' : 'none';
+  document.getElementById('best-move-section').style.display = showAI ? 'block' : 'none';
+  
+  addLog(`Mode : ${mode.toUpperCase()}`, 'important');
+  resetGame();
+}
+
+function showOverlay(title, color, sub) {
+  const overlay = document.getElementById('winner-overlay');
+  document.getElementById('winner-title').textContent = title;
+  document.getElementById('winner-title').style.color = color;
+  document.getElementById('winner-sub').textContent = sub;
+  overlay.classList.add('show');
+}
+
+function closeOverlay() {
+  document.getElementById('winner-overlay').classList.remove('show');
+  resetGame();
+}
+
+function showTab(panelId, btn) {
+  document.querySelectorAll('.tab-content').forEach(p => p.classList.add('hidden'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(panelId).classList.remove('hidden');
+  btn.classList.add('active');
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════════════
+renderBoard();
+addLog('Bienvenue sur MorXion !', 'important');
+</script>
+
+</body>
+</html>
