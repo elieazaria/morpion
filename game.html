@@ -531,7 +531,14 @@ let mode = 'human';
 let scores = { x: 0, o: 0, d: 0 };
 let aiThinking = false;
 
-const API_URL = "https://morpion-1tit.onrender.com/predict";
+//const API_URL = "https://morpion-1tit.onrender.com/predict";
+
+// Détection automatique de l'environnement
+const API_URL = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
+    ? "http://localhost:5000/predict" 
+    : "/predict";
+
+console.log("Connecté à l'API sur :", API_URL);
 
 // ═══════════════════════════════════════════════════════════════
 //  ML MODEL INTEGRATION
